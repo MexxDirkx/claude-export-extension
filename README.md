@@ -1,6 +1,6 @@
 # Claude Conversation Exporter
 
-A Chrome/Edge (Manifest V3) extension that saves your claude.ai conversations as
+A Chrome (Manifest V3) extension that saves your claude.ai conversations as
 **Markdown**, **plain text**, **HTML** and **raw JSON** — one conversation at a
 time, or your whole archive as a single ZIP.
 
@@ -20,10 +20,11 @@ What sets it apart:
   extension talks to claude.ai from inside your own tab and writes files to your
   Downloads folder. See [Privacy](#privacy).
 - **Open source, small, no build step.** MIT-licensed plain JavaScript that the
-  browser runs as it is, with one vendored dependency and 80 tests.
+  browser runs as it is, with one vendored dependency and 93 tests.
 
 Unofficial: this project is not affiliated with, endorsed by or supported by
-Anthropic. See [Limits](#limits).
+Anthropic. See [Limits](#limits), and [What has been tested](#what-has-been-tested)
+for what has and has not been run.
 
 ## Screenshots
 
@@ -47,17 +48,36 @@ and explains exactly what is real and what is stubbed.
 
 **Chrome Web Store:** not published yet. <!-- TODO: replace with the store link once the listing is live. -->
 
-**From source (works today):**
+**From source:**
 
 1. Download or clone this repository.
-2. Open `chrome://extensions` (or `edge://extensions`).
+2. Open `chrome://extensions`.
 3. Turn on **Developer mode**.
 4. Choose **Load unpacked** and select the repository folder.
 5. Open [claude.ai](https://claude.ai) and click the extension icon.
 
-There is no build step: the extension runs the sources as they are. It needs a
-Chromium-based browser recent enough to have the offscreen-document API
-(Chrome 116 or later).
+There is no build step: the extension runs the sources as they are.
+
+The manifest asks for Chrome 116 or later, the version that introduced
+`runtime.getContexts()`, the newest API the extension calls. That number comes
+from Chrome's documentation, not from a test run on Chrome 116. Edge and other
+Chromium-based browsers have the same APIs and should work, but have not been
+tried.
+
+### What has been tested
+
+- **Run:** the unit and integration tests, and the whole extension in
+  Chromium 156 — the real toolbar popup, a single export, a whole-archive
+  export, a failing conversation, a tab that was open before the extension was
+  installed, a tab left over from before the extension was reloaded, and the
+  service worker being stopped in the middle of an export
+  (`tools/screenshots.js` and `tools/e2e-checks.js`). In every one of those
+  runs claude.ai was replaced by local, invented responses.
+- **Not run:** an export against the real claude.ai with a real account. The
+  invented responses have the shape of real ones captured in August and
+  September 2026. If the site has changed since, the first sign will be an
+  error in the popup. Any Chrome version other than 156, and any other
+  browser.
 
 ## Using it
 
@@ -89,6 +109,10 @@ During a whole-archive export:
 - Keep the claude.ai tab open: requests are made from inside it.
 - You can close the popup. The toolbar badge shows progress and the popup
   picks the job back up when you reopen it. **Cancel** stops it.
+- The export runs in the extension's service worker and is held in memory. If
+  the browser stops that worker before the export is done (it may do so to a
+  worker it considers idle), the export is lost. The popup then says it was
+  interrupted, and you can start it again.
 - Three conversations are fetched at a time. Rate-limit and server errors are
   retried with exponential backoff (up to four attempts each).
 - A conversation that still fails does not stop the rest. It is listed in
@@ -137,6 +161,11 @@ Checked against the code in this repository:
 
   It contacts no other host. There is no telemetry, no analytics, no remote
   configuration and no remotely loaded code.
+
+  Each request carries the headers `accept`, `content-type` and
+  `anthropic-client-platform: web_claude_ai`. The last one is what the
+  claude.ai page itself sends, so these requests present themselves to
+  claude.ai as coming from its web client. See [Limits](#limits).
 - **Cookies.** It has no `cookies` permission. Your session cookie is attached
   to those requests by the browser because they come from the claude.ai page;
   the extension does not store or send it anywhere. The content script reads
@@ -144,10 +173,14 @@ Checked against the code in this repository:
   organisation you last used.
 - **Storage.** Your format choice is kept in `chrome.storage.local`. The state
   of the current export — progress counts, the title of the conversation just
-  exported, and the list entries (title, id and the other metadata the
-  conversation list returns) of conversations that failed — is kept in
-  `chrome.storage.session`, which the browser holds in memory and clears when
-  it closes. Message contents are not stored by the extension.
+  exported, and for each conversation that failed its title, its id and the
+  error text — is kept in `chrome.storage.session`, which the browser holds in
+  memory and clears when it closes. The error text names the HTTP status, not
+  the request address, so your organisation id is not in it. Message contents
+  are not stored by the extension.
+- **`export-errors.txt`.** If conversations fail during a whole-archive
+  export, this file in the ZIP lists their titles, ids and errors. Take the
+  titles and ids out before you attach it to a bug report.
 - **Output.** Exports are ordinary files in `Downloads/claude-exports/`. They
   contain whatever your conversations contain, so treat them accordingly.
 - **Opening an HTML export.** The page embeds its own CSS and has no scripts,
@@ -168,10 +201,14 @@ Checked against the code in this repository:
 ## Limits
 
 - **Unofficial and unsupported.** The extension reads your conversations
-  through the same web endpoints the claude.ai page uses. Those endpoints are
-  undocumented and can change without notice; if they do, exports will fail
-  until the extension is updated. Whether this kind of access suits you under
-  the terms you agreed to with Anthropic is for you to judge.
+  through the same web endpoints the claude.ai page uses, and sends the same
+  `anthropic-client-platform: web_claude_ai` header the page sends. Those
+  endpoints are undocumented and can change without notice; if they do,
+  exports will fail until the extension is updated. Whether scripted access of
+  this kind suits you under the terms you agreed to with Anthropic is for you
+  to judge.
+- **Not yet run against the live site.** See
+  [What has been tested](#what-has-been-tested).
 - **Archive size.** The ZIP writer does not implement ZIP64, so an archive is
   capped at 65,535 files and 4 GB. The whole archive is also built in memory
   before it is saved.
@@ -198,12 +235,13 @@ than as raw bytes.
 ## Development
 
 ```bash
-npm test                                  # 80 unit + integration tests
+npm test                                  # 93 unit + integration tests
 npm run package                           # out/claude-conversation-exporter-<version>.zip
 node tools/make-fixtures.js some.har      # regenerate anonymised fixtures from a capture
 node tools/make-fixtures.js --rescrub     # re-apply the anonymiser to fixtures/*.json
 node tools/replay-har.js some.har out/    # replay real captures into a real ZIP
 node tools/screenshots.js                 # end-to-end run in Chromium + screenshots
+node tools/e2e-checks.js                  # end-to-end checks through the real toolbar popup
 ```
 
 The tests use Node's built-in runner and need no packages installed (developed
@@ -218,19 +256,42 @@ and tool blocks are absent from the transcript. It needs `playwright-core`,
 which is deliberately not a dependency of the extension; the header of the file
 has the two commands.
 
-`npm run package` writes the archive for the Chrome Web Store: `manifest.json`,
-`LICENSE`, `icons/` and `src/`, and nothing else.
+`tools/e2e-checks.js` covers what that script cannot: it opens the real
+toolbar popup the way a click does, so the `activeTab` grant and the on-demand
+injection of the content script are exercised. It checks a tab that was open
+before the extension was installed, a tab left over from before a reload, a
+conversation that fails, and a service worker stopped in the middle of an
+export. claude.ai is faked there too.
 
-Fixtures under `fixtures/` are derived from a real capture. All human-readable
-text is replaced by filler, and web-search citations, URLs and account ids are
-replaced by `example.com`-style placeholders; the message tree, block types and
-timestamps are preserved so that branch handling is tested against real shapes.
-`test/fixtures.test.js` fails if a fixture ever contains a real URL again.
+`npm run package` writes the archive for the Chrome Web Store: `manifest.json`,
+`LICENSE`, `icons/` and `src/` (which includes marked's licence), and nothing
+else.
+
+Fixtures under `fixtures/` are derived from a real capture, so that branch
+handling is tested against a real conversation's shape. The anonymiser
+(`tools/anonymise.js`) works as an allow-list: a value is kept only if it is
+known to be harmless, and everything else is replaced, including fields it has
+never seen.
+
+- Replaced: all text (by filler of the same length), every id (by a hash),
+  web-search citations and all URLs (by `example.com` placeholders), the
+  account id in attachment paths, attachment names, tool and integration
+  names, image sizes and colours, and every timestamp (renumbered in order,
+  one minute apart, from 2026-01-01).
+- Kept: the message tree, which blocks each message has and in what order, how
+  many messages, citations and attachments there are, how long each text is,
+  the order in which things happened, boolean settings flags, and API
+  vocabulary such as `human`/`assistant` and the model id.
+
+`test/fixtures.test.js` checks every string and number in the fixtures against
+a second list of allowed shapes, written separately from the anonymiser, and
+fails if anything else turns up.
 
 ## Licence
 
 [MIT](LICENSE).
 
 Third-party code: `src/vendor/marked.esm.js` is [marked](https://github.com/markedjs/marked)
-18.0.11 (MIT, licence notice kept in the file). It renders Markdown to HTML for
-the HTML export.
+18.0.11, unmodified, under the MIT licence. Its licence text is in
+[`src/vendor/marked.LICENSE`](src/vendor/marked.LICENSE) and ships in the
+packaged extension. It renders Markdown to HTML for the HTML export.
