@@ -13,10 +13,23 @@ const MAX_BYTES = 0xffffffff;
 
 const encoder = new TextEncoder();
 
-export async function createZip(files) {
+// ZIP stores a modification time per entry in MS-DOS format: local time, two
+// second resolution, years 1980 to 2107. Every entry gets the same stamp, the
+// moment the archive was made.
+export function dosDateTime(date) {
+  const year = Math.min(Math.max(date.getFullYear(), 1980), 2107);
+  return {
+    date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
+    time: (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
+  };
+}
+
+export async function createZip(files, { date = new Date() } = {}) {
   if (files.length > MAX_ENTRIES) {
     throw new Error(`ZIP supports at most ${MAX_ENTRIES} entries, got ${files.length}`);
   }
+
+  const stamp = dosDateTime(date);
 
   const chunks = [];
   const central = [];
@@ -34,8 +47,8 @@ export async function createZip(files) {
     lv.setUint16(4, 20, true);              // version needed
     lv.setUint16(6, 0x0800, true);          // UTF-8 filename flag
     lv.setUint16(8, 8, true);               // method: deflate
-    lv.setUint16(10, 0, true);              // mod time (unset)
-    lv.setUint16(12, 0x2100, true);         // mod date: 1996-08-01, a fixed value
+    lv.setUint16(10, stamp.time, true);     // mod time
+    lv.setUint16(12, stamp.date, true);     // mod date
     lv.setUint32(14, crc, true);
     lv.setUint32(18, compressed.length, true);
     lv.setUint32(22, body.length, true);
@@ -59,8 +72,8 @@ export async function createZip(files) {
     hv.setUint16(6, 20, true);              // version needed
     hv.setUint16(8, 0x0800, true);
     hv.setUint16(10, 8, true);
-    hv.setUint16(12, 0, true);
-    hv.setUint16(14, 0x2100, true);
+    hv.setUint16(12, stamp.time, true);
+    hv.setUint16(14, stamp.date, true);
     hv.setUint32(16, entry.crc, true);
     hv.setUint32(20, entry.compressedSize, true);
     hv.setUint32(24, entry.size, true);
