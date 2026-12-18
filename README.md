@@ -74,8 +74,8 @@ tried.
   (`tools/screenshots.js` and `tools/e2e-checks.js`). In every one of those
   runs claude.ai was replaced by local, invented responses.
 - **Not run:** an export against the real claude.ai with a real account. The
-  invented responses have the shape of real ones captured in August and
-  September 2026. If the site has changed since, the first sign will be an
+  invented responses have the shape of real ones captured in the third
+  quarter of 2026. If the site has changed since, the first sign will be an
   error in the popup. Any Chrome version other than 156, and any other
   browser.
 
