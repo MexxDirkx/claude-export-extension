@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createZip } from '../src/core/zip.js';
+import { createZip, dosDateTime } from '../src/core/zip.js';
 
 // Reads the archive back with Python's zipfile: an independent implementation,
 // so a bug in our writer cannot be masked by a matching bug in our reader.
@@ -58,4 +58,38 @@ test('handles many entries', async () => {
   const back = readBack(await createZip(files));
   assert.equal(Object.keys(back).length, 300);
   assert.equal(back['c/299.txt'], 'body 299');
+});
+
+// Each entry's modification time, as Python reads it.
+function readDates(bytes) {
+  const dir = mkdtempSync(join(tmpdir(), 'zip-'));
+  const path = join(dir, 'a.zip');
+  writeFileSync(path, bytes);
+  return JSON.parse(execFileSync('python3', ['-c', `
+import json, zipfile, sys
+print(json.dumps([list(i.date_time) for i in zipfile.ZipFile(sys.argv[1]).infolist()]))
+`, path], { encoding: 'utf8' }));
+}
+
+test('stamps every entry with the given local time', async () => {
+  const bytes = await createZip(
+    [{ name: 'a.txt', data: 'a' }, { name: 'b.txt', data: 'b' }],
+    { date: new Date(2026, 11, 18, 14, 35, 42) },
+  );
+  assert.deepEqual(readDates(bytes), [[2026, 12, 18, 14, 35, 42], [2026, 12, 18, 14, 35, 42]]);
+});
+
+test('defaults to the current date, which is a real calendar date', async () => {
+  const before = new Date();
+  const [[year, month, day]] = readDates(await createZip([{ name: 'a.txt', data: 'a' }]));
+  const after = new Date();
+  assert.ok(month >= 1 && month <= 12 && day >= 1 && day <= 31);
+  const stamped = new Date(year, month - 1, day);
+  assert.ok(stamped >= new Date(before.getFullYear(), before.getMonth(), before.getDate()));
+  assert.ok(stamped <= after);
+});
+
+test('clamps years the format cannot hold', () => {
+  assert.equal(dosDateTime(new Date(1970, 0, 1)).date >> 9, 0);       // 1980
+  assert.equal(dosDateTime(new Date(2200, 0, 1)).date >> 9, 127);     // 2107
 });
