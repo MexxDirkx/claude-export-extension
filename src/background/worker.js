@@ -33,6 +33,8 @@ let state = idleState();
 let cancelRequested = false;
 const isCancelled = () => cancelRequested;
 
+const INTERRUPTED = 'The export was interrupted before it finished. Please run it again.';
+
 // ---------------------------------------------------------------- state
 
 // Progress callbacks fire without awaiting, so the persisted copy is written
@@ -40,7 +42,26 @@ const isCancelled = () => cancelRequested;
 // and storage is written in that same order. Without this a late progress write
 // could land after the final "done" write and leave the popup showing a job
 // that has already finished.
-let writes = Promise.resolve();
+//
+// The chain starts by looking at what an earlier run of this worker left
+// behind. Chrome can stop a service worker at any time, and a job does not
+// survive that: it lives in memory. If the stored state still says "running"
+// when a fresh worker starts, that job is gone, and saying so is the only way
+// the popup can offer anything but a progress bar that never moves.
+let writes = recoverInterruptedJob();
+
+async function recoverInterruptedJob() {
+  try {
+    const { job } = await chrome.storage.session.get('job');
+    // A job started in this worker while the read was in flight owns the state.
+    if (job?.status !== 'running' || state.status === 'running') return;
+    state = { ...idleState(), status: 'error', error: INTERRUPTED };
+    updateBadge();
+    await chrome.storage.session.set({ job: state });
+  } catch {
+    // Storage unavailable: nothing to recover, and setState will report it.
+  }
+}
 
 function setState(patch) {
   state = { ...state, ...patch };
@@ -246,7 +267,6 @@ const finishCancelled = () => setState({ ...idleState(), label: '' });
 const JOBS = { exportSingle, exportAll };
 
 async function startJob(op, args) {
-  if (state.status === 'running') throw new Error('An export is already running.');
   cancelRequested = false;
   try {
     await JOBS[op](args);
@@ -262,6 +282,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message.op) {
       case 'getState':
+        await writes; // the stored copy is only current once queued writes land
         return (await chrome.storage.session.get('job')).job ?? state;
       case 'cancel':
         cancelRequested = true;
