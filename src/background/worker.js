@@ -121,14 +121,25 @@ async function ensureContentScript(tabId) {
   await callContent(tabId, 'ping');
 }
 
+// runtime.getContexts (Chrome 116) is the documented way to ask whether the
+// offscreen document exists; manifest.json sets that as the minimum version.
+// Only one document may exist, so concurrent callers share one creation.
+let creatingOffscreen = null;
+
+async function ensureOffscreenDocument() {
+  const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  if (existing.length > 0) return;
+
+  creatingOffscreen ??= chrome.offscreen.createDocument({
+    url: 'src/offscreen/offscreen.html',
+    reasons: ['BLOBS'],
+    justification: 'Create a downloadable blob URL for the exported files.',
+  }).finally(() => { creatingOffscreen = null; });
+  await creatingOffscreen;
+}
+
 async function callOffscreen(op, args = {}) {
-  if (!(await chrome.offscreen.hasDocument())) {
-    await chrome.offscreen.createDocument({
-      url: 'src/offscreen/offscreen.html',
-      reasons: ['BLOBS'],
-      justification: 'Create a downloadable blob URL for the exported files.',
-    });
-  }
+  await ensureOffscreenDocument();
   const response = await chrome.runtime.sendMessage({ channel: 'claude-exporter-offscreen', op, args });
   if (!response?.ok) throw new Error(response?.error ?? 'The export worker did not respond.');
   return response.data;
@@ -292,6 +303,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { reset: true };
       case 'exportSingle':
       case 'exportAll':
+        await writes; // the start-up check must finish before a job claims the state
+        if (state.status === 'running') throw new Error('An export is already running.');
         // Deliberately not awaited: the popup gets an immediate ack and follows
         // progress events, so closing it cannot abort the job.
         startJob(message.op, message.args);

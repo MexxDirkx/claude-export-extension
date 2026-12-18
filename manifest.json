@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Claude Conversation Exporter",
   "version": "1.0.0",
+  "minimum_chrome_version": "116",
   "description": "Export your claude.ai conversations to Markdown, plain text, HTML and raw JSON.",
   "permissions": [
     "downloads",
