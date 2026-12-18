@@ -14,6 +14,7 @@ import { createZip } from '../core/zip.js';
 import { withRetry } from '../core/retry.js';
 import { runPool } from '../core/pool.js';
 import { collectAllPages } from '../core/paginate.js';
+import { base64Parts } from '../core/base64.js';
 
 const PAGE_SIZE = 30;
 const CONCURRENCY = 3;
@@ -112,6 +113,17 @@ async function callOffscreen(op, args = {}) {
   return response.data;
 }
 
+// Extension messages are JSON and capped at 64 MiB each. Text can travel as it
+// is; bytes (the ZIP) are sent as base64 parts that the offscreen document
+// collects under a transfer id — see core/base64.js.
+async function blobUrlFor(name, data) {
+  if (typeof data === 'string') return (await callOffscreen('blobFor', { name, data })).url;
+
+  const transfer = crypto.randomUUID();
+  for (const part of base64Parts(data)) await callOffscreen('append', { transfer, part });
+  return (await callOffscreen('blobFor', { name, transfer })).url;
+}
+
 async function download(url, filename) {
   const id = await chrome.downloads.download({ url, filename, saveAs: false });
 
@@ -141,8 +153,7 @@ async function exportSingle({ tabId, conversationId, formats }) {
   for (const file of files) {
     // Single exports are loose files, not an archive, so drop the format folder.
     const name = file.name.split('/').pop();
-    const { url } = await callOffscreen('blobFor', { name, data: file.data });
-    await download(url, `claude-exports/${name}`);
+    await download(await blobUrlFor(name, file.data), `claude-exports/${name}`);
   }
 
   await setState({
@@ -193,8 +204,7 @@ async function exportAll({ tabId, formats }) {
 
   const bytes = await createZip(entries);
   const name = `claude-export-${new Date().toISOString().slice(0, 10)}.zip`;
-  const { url } = await callOffscreen('blobFor', { name, data: bytes });
-  await download(url, `claude-exports/${name}`);
+  await download(await blobUrlFor(name, bytes), `claude-exports/${name}`);
 
   await setState({
     status: 'done',
