@@ -187,13 +187,20 @@ async function exportAll({ tabId, formats }) {
   const taken = new Set();
   const entries = [];
 
-  const { failures } = await runPool(summaries, CONCURRENCY, async (summary) => {
+  const pool = await runPool(summaries, CONCURRENCY, async (summary) => {
     const { conversation } = await fetchConversation(tabId, summary.uuid);
     entries.push(...renderConversation(conversation, formats, taken));
   }, {
     isCancelled,
     onProgress: (completed) => setState({ completed }),
   });
+
+  // Keep only what the report needs. The list entry also carries a summary and
+  // other metadata, and this ends up in session storage.
+  const failures = pool.failures.map(({ item, error }) => ({
+    item: { name: item.name || 'Untitled', uuid: item.uuid },
+    error,
+  }));
 
   if (cancelRequested) return finishCancelled();
 
@@ -222,9 +229,12 @@ function errorReport(failures) {
     'These conversations could not be exported.',
     'Running the export again will retry them.',
     '',
+    'The titles and ids below come from your own account. Remove them before',
+    'you share this file, for example in a bug report.',
+    '',
   ];
   for (const { item, error } of failures) {
-    lines.push(`${item.name || 'Untitled'} (${item.uuid})\n  ${error}\n`);
+    lines.push(`${item.name} (${item.uuid})\n  ${error}\n`);
   }
   return lines.join('\n');
 }

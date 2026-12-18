@@ -12,6 +12,9 @@
   if (window.__claudeExporterInstalled) return;
   window.__claudeExporterInstalled = true;
 
+  // The same headers the claude.ai page sends with these requests, including
+  // the one that names the web client. Whether the endpoints answer without it
+  // has not been tested; the README says plainly that it is sent.
   const API_HEADERS = {
     accept: '*/*',
     'content-type': 'application/json',
@@ -25,16 +28,24 @@
     }
   }
 
-  async function apiGet(path) {
+  // `what` names the request in words. The path is left out of error messages
+  // on purpose: it holds your organisation id and the conversation id, and the
+  // message ends up in export-errors.txt, which people paste into bug reports.
+  async function apiGet(path, what) {
     const response = await fetch(path, {
       method: 'GET',
       credentials: 'include',
       headers: API_HEADERS,
     });
     if (!response.ok) {
-      throw new ApiError(`${response.status} ${response.statusText} for ${path}`, response.status);
+      const status = [response.status, response.statusText].filter(Boolean).join(' ');
+      throw new ApiError(`claude.ai answered ${status} when asked for ${what}.`, response.status);
     }
-    return response.json();
+    try {
+      return await response.json();
+    } catch {
+      throw new ApiError(`claude.ai sent something other than JSON when asked for ${what}.`, null);
+    }
   }
 
   function readCookie(name) {
@@ -51,7 +62,7 @@
     const fromCookie = readCookie('lastActiveOrg');
     let orgs = null;
     try {
-      orgs = await apiGet('/api/organizations');
+      orgs = await apiGet('/api/organizations', 'the organisation list');
     } catch {
       orgs = null;
     }
@@ -87,7 +98,7 @@
         offset: String(offset),
         consistency: 'eventual',
       });
-      const page = await apiGet(`/api/organizations/${org}/chat_conversations_v2?${params}`);
+      const page = await apiGet(`/api/organizations/${org}/chat_conversations_v2?${params}`, 'the conversation list');
       return { items: page.data ?? [], hasMore: Boolean(page.has_more) };
     },
 
@@ -99,7 +110,7 @@
         render_all_tools: 'true',
         consistency: 'strong',
       });
-      return { conversation: await apiGet(`/api/organizations/${org}/chat_conversations/${uuid}?${params}`) };
+      return { conversation: await apiGet(`/api/organizations/${org}/chat_conversations/${uuid}?${params}`, 'a conversation') };
     },
   };
 
