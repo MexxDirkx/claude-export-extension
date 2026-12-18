@@ -1,15 +1,22 @@
-// Derives test fixtures from a captured HAR. Structure (message tree, block
-// types, timestamps) is preserved; all human-readable text is replaced with
-// synthetic filler, and citations, URLs and account ids are replaced with
-// example.com-style placeholders, so no personal conversation content lands in
-// the repo. The rules themselves live in anonymise.js.
+// Derives test fixtures from a captured HAR. The rules live in anonymise.js and
+// work as an allow-list: ids are hashed, text is replaced with filler,
+// citations, URLs, account ids, tool names and file details become
+// placeholders, timestamps are renumbered, and any field the anonymiser does
+// not recognise is replaced too. What is kept is the shape: the message tree,
+// block types, counts, text lengths and the order of events.
 //
 //   node tools/make-fixtures.js some.har          # rebuild fixtures from a capture
-//   node tools/make-fixtures.js --rescrub         # re-apply placeholder rules to fixtures/*.json
+//   node tools/make-fixtures.js --rescrub         # re-apply the idempotent pass to fixtures/*.json
 //   node tools/make-fixtures.js --rescrub a.json  # ...or to the files named
 //
 // --rescrub exists for when the anonymiser gains a rule and the original
-// capture is no longer around: it runs only the idempotent placeholder pass.
+// capture is no longer around. It is only for files that have been through
+// the full scrub before: it cannot hash ids, because it cannot tell a real id
+// from a hashed one.
+//
+// Run `npm test` afterwards and read the diff before committing:
+// test/fixtures.test.js checks every string and number in fixtures/ with a
+// second, independent list of what is allowed.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { scrubConversation, neutralise } from './anonymise.js';
 

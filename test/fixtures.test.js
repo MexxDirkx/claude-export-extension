@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { neutralise, PLACEHOLDER_ORG } from '../tools/anonymise.js';
+import { auditConversation } from './fixture-audit.js';
 
 // Guards the committed fixtures: they were derived from a real capture, so
-// nothing in them may point back at a real site or a real account.
+// nothing in them may point back at a real site, a real account or a real
+// moment in time.
 
 const dir = new URL('../fixtures/', import.meta.url);
 const fixtures = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
@@ -27,6 +29,10 @@ test('there are fixtures to guard', () => {
 });
 
 for (const { name, json } of fixtures) {
+  test(`${name}: every string is filler, a placeholder, a hashed id, a renumbered timestamp or an enum value`, () => {
+    assert.deepEqual(auditConversation(json), []);
+  });
+
   test(`${name}: every absolute url is on example.com`, () => {
     const hosts = new Set();
     for (const s of strings(json)) {
